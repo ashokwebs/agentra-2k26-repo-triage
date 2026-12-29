@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TriageAgent — Autonomous Bug Triage Trace</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --ink: #0F172A;
+      --muted: #475569;
+      --line: #CBD5E1;
+      --accent: #4338CA;
+      --accent-soft: #EEF2FF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    header {
+      background: #1E1B4B;
+      color: #FFFFFF;
+      padding: 18px 24px;
+    }
+    header .in { max-width: 1040px; margin: 0 auto; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    header p { margin: 4px 0 0; color: #C7D2FE; font-size: 0.9rem; }
+    main { max-width: 1040px; margin: 20px auto 48px; padding: 0 24px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    select, button {
+      font: inherit;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+    }
+    button.primary {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .verdict {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 5px solid var(--accent);
+      border-radius: 8px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .step-head {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+    }
+    pre {
+      background: #0F172A;
+      color: #E2E8F0;
+      padding: 10px 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      margin: 8px 0 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="in">
+      <h1>TriageAgent</h1>
+      <p>Bounded multi-step engineering agent: inspects workspace, runs tests, reads suspect lines, traces impact, and proposes fixes.</p>
+    </div>
+  </header>
+
+  <main>
+    <div class="controls">
+      <select id="sc-select"></select>
+      <button type="button" id="run-btn" class="primary">Run Autonomous Agent</button>
+    </div>
+
+    <div class="verdict" id="verdict"></div>
+    <div id="trace"></div>
+  </main>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    async function runSelected() {
+      const id = el("sc-select").value;
+      el("verdict").innerHTML = "Running multi-step agent...";
+      const res = await fetch("/api/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario_id: id, max_steps: 8 }),
+      });
+      const d = await res.json();
+      el("verdict").innerHTML = `
+        <div><strong>Root Cause (${esc(d.suspect_location || "N/A")}):</strong> ${esc(d.root_cause)}</div>
+        <div style="margin-top:6px;"><strong>Proposed Fix:</strong> ${esc(d.patch_proposal)}</div>
+        <div style="margin-top:6px; font-size:0.85rem; color:var(--muted);">Completed in ${d.steps_taken} / ${d.max_steps} budgeted steps · Failing tests: ${esc((d.failing_tests || []).join(", "))}</div>
+      `;
+
+      el("trace").innerHTML = d.steps.map((st) => `
+        <article class="step-card">
+          <div class="step-head">
+            <span>Step ${st.step}: ${esc(st.phase)}</span>
+            <span class="pill">tool: ${esc(st.tool)}</span>
+          </div>
+          <div>${esc(st.observation_summary)}</div>
+          <pre>${esc(st.output_excerpt)}</pre>
+        </article>
+      `).join("");
+    }
+
+    async function init() {
+      const sData = await (await fetch("/api/scenarios")).json();
+      const sel = el("sc-select");
+      sData.scenarios.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.title;
+        sel.appendChild(opt);
+      });
+      el("run-btn").addEventListener("click", runSelected);
+      runSelected();
+    }
+    init();
+  </script>
+</body>
+</html>
